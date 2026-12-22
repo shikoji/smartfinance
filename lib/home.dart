@@ -3,10 +3,13 @@ import 'dart:math';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'store.dart';
+import 'monthly.dart';
 import 'ledger.dart';
 import 'clipboard.dart' if (dart.library.js_interop) 'download.dart';
 part 'editor.dart';
 part 'reports.dart';
+part 'overview.dart';
+part 'payday.dart';
 
 const sections = [
   'Início',
@@ -91,6 +94,7 @@ class _Home extends State<Home> {
 
   Future<void> save(List<RecordData> changes, int rev) async {
     if (busy) {
+      message('Salvamento em andamento. Tente novamente.');
       return;
     }
     setState(() => busy = true);
@@ -179,7 +183,16 @@ class _Home extends State<Home> {
   Widget line(String name, int v) => Row(
     children: [
       Expanded(child: Text(name)),
-      Text(fmt(v), style: const TextStyle(fontWeight: FontWeight.w600)),
+      Expanded(
+        child: FittedBox(
+          alignment: Alignment.centerRight,
+          fit: BoxFit.scaleDown,
+          child: Text(
+            fmt(v),
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ),
     ],
   );
   Widget movement(RecordData r) {
@@ -187,6 +200,10 @@ class _Home extends State<Home> {
         income = type == 'Receita',
         editable = income || type == 'Despesa',
         pending = r['paid'] == null;
+    final cat = r['cat'] as String?;
+    final int tint = cat == null
+        ? 0
+        : cat.codeUnits.fold<int>(0, (a, b) => a + b) % palette.length;
     final color = income
         ? green
         : ['Despesa', 'Compra'].contains(type)
@@ -204,17 +221,20 @@ class _Home extends State<Home> {
         child: Row(
           children: [
             CircleAvatar(
-              radius: 17,
-              backgroundColor: color.withValues(alpha: .12),
+              radius: 18,
+              backgroundColor: (cat != null && !income ? palette[tint] : color)
+                  .withValues(alpha: .12),
               child: Icon(
                 income
                     ? Icons.south_west
+                    : cat != null
+                    ? categoryIcon(cat)
                     : type == 'Compra' || type == 'Fatura'
                     ? Icons.credit_card
                     : type == 'Despesa'
                     ? Icons.north_east
                     : Icons.swap_horiz,
-                color: color,
+                color: cat != null && !income ? palette[tint] : color,
                 size: 18,
               ),
             ),
@@ -232,23 +252,31 @@ class _Home extends State<Home> {
                       br(r['date']),
                       r['cat'] ?? (type == 'Arquivo' ? 'Caixinha' : type),
                       if (type != 'Transferência') book.label(r['from']),
-                      status(r, book.today),
+                      if (r['method'] != null) r['method'],
+                      if (pending) status(r, book.today),
                     ].where((e) => e != '').join(' · '),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
               ),
             ),
-            Flexible(
-              flex: 1,
-              fit: FlexFit.loose,
-              child: Text(
-                fmt(r['v']),
-                style: TextStyle(fontWeight: FontWeight.bold, color: color),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width < 450 ? 96 : 145,
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  fmt(r['v']),
+                  style: TextStyle(fontWeight: FontWeight.bold, color: color),
+                ),
               ),
             ),
             if (editable)
               PopupMenuButton<String>(
+                iconSize: 19,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 115),
                 onSelected: (s) =>
                     s == 'Editar' ? edit(type, old: r) : remove(r),
                 itemBuilder: (_) => [
@@ -264,95 +292,8 @@ class _Home extends State<Home> {
 
   List<RecordData> get pending =>
       book.entries.where((r) => r['paid'] == null).toList().reversed.toList();
-  List<Widget> dashboard() {
-    final inc = book.total(keyMonth, true),
-        out = book.total(keyMonth, false),
-        prev = book.total(ym(shift(month, -1)), false);
-    final soon = pending
-        .where(
-          (r) =>
-              r['type'] != 'Receita' &&
-              r['date'].compareTo(iso(book.now.add(const Duration(days: 7)))) <=
-                  0,
-        )
-        .length;
-    final risk = pending
-        .where((r) => r['date'].compareTo(end) <= 0)
-        .map(
-          (r) => r['date'].compareTo(book.today) < 0
-              ? book.today
-              : r['date'] as String,
-        )
-        .toSet()
-        .where((d) => book.available(d, true) < 0)
-        .firstOrNull;
-    return [
-      grid([
-        Container(
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            gradient: const LinearGradient(
-              colors: [Color(0xff102d39), Color(0xff00685d)],
-              end: Alignment.bottomRight,
-            ),
-          ),
-          child: DefaultTextStyle(
-            style: const TextStyle(color: Colors.white),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 12,
-              children: [
-                const Text('Saldo disponível hoje'),
-                FittedBox(
-                  child: Text(
-                    fmt(book.available()),
-                    style: const TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                line('Caixinhas', book.boxes()),
-                if (book.accounts.any((a) => a['type'] == 'Reserva'))
-                  line('Contas de reserva', book.reserved() - book.boxes()),
-                line('Patrimônio líquido', book.worth(book.today)),
-              ],
-            ),
-          ),
-        ),
-        panel('Fluxo de ${br(keyMonth)}', [
-          line('Receitas', inc),
-          line('Despesas', out),
-          const Divider(),
-          line('Disponível previsto', projected),
-        ]),
-      ]),
-      actions([add('Receita'), add('Despesa'), add('Transferência')]),
-      if (soon > 0 || risk != null || projected < 0 || out > prev && prev > 0)
-        panel('Pontos de atenção', [
-          if (soon > 0)
-            Text('$soon compromisso(s) em atraso ou nos próximos 7 dias.'),
-          if (risk != null || projected < 0)
-            Text('Risco de saldo negativo em ${br(risk ?? end)}.'),
-          if (out > prev && prev > 0)
-            Text('Despesas ${fmt(out - prev)} acima do mês anterior.'),
-        ]),
-      grid([
-        chart(false),
-        panel('Próximos vencimentos', pending.take(4).map(movement).toList()),
-      ]),
-      panel(
-        'Últimas movimentações',
-        (book.entries.where((r) => r['paid'] != null).toList()
-              ..sort((a, b) => b['paid'].compareTo(a['paid'])))
-            .take(5)
-            .map(movement)
-            .toList(),
-      ),
-    ];
-  }
-
+  bool byMethod = false;
+  void switchBreakdown(bool value) => setState(() => byMethod = value);
   List<Widget> statement() {
     final cats = book.entries.map((r) => r['cat']).whereType<String>().toSet()
       ..add(category);
@@ -475,6 +416,12 @@ class _Home extends State<Home> {
   ];
   List<Widget> savings() => [
     actions([add('Meta')]),
+    if (book.goals.isEmpty)
+      helper(
+        Icons.savings_outlined,
+        'Separe dinheiro para seus planos',
+        'Crie uma caixinha com um valor e um prazo. Ao depositar, o dinheiro sai do saldo livre e continua no patrimônio.',
+      ),
     grid([for (final g in book.goals) goalPanel(g)]),
   ];
   Widget goalPanel(RecordData g) {
@@ -520,10 +467,53 @@ class _Home extends State<Home> {
 
   List<Widget> credit() => [
     actions([add('Cartão')]),
+    if (book.cards.isEmpty)
+      helper(
+        Icons.credit_card_rounded,
+        'Acompanhe as próximas faturas',
+        'Adicione um cartão com limite, fechamento e vencimento. Depois, use Despesa e escolha Crédito para lançar compras parceladas.',
+      ),
     grid([
       for (final c in book.cards)
         panel(c['name'], [
-          line('Limite disponível', book.balance(c)),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              gradient: LinearGradient(
+                colors: [
+                  const Color(0xff16233f),
+                  [
+                    const Color(0xff475ca8),
+                    const Color(0xff692e91),
+                    const Color(0xff007359),
+                  ][book.cards.indexOf(c) % 3],
+                ],
+                end: Alignment.bottomRight,
+              ),
+            ),
+            child: DefaultTextStyle.merge(
+              style: const TextStyle(color: Colors.white, fontSize: 15),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 10,
+                children: [
+                  const Icon(Icons.contactless_rounded, color: Colors.white70),
+                  const Text('Limite disponível'),
+                  FittedBox(
+                    child: Text(
+                      fmt(book.balance(c)),
+                      style: const TextStyle(
+                        fontSize: 25,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  line('Limite total', c['v']),
+                ],
+              ),
+            ),
+          ),
           Text('Fecha dia ${c['close']} · vence dia ${c['due']}'),
           FilledButton.tonal(
             onPressed: () => edit('Compra', source: c['id']),
@@ -578,6 +568,7 @@ class _Home extends State<Home> {
         add('Simular compra'),
         add('Anotação'),
       ]),
+      if (keyMonth == ym(book.now)) salaryPanel(Monthly(book, month)),
       panel('Projeção mensal', [
         line('Disponível no fim do mês', projected),
         Text(book.profile['notes'][keyMonth] ?? ''),
@@ -719,104 +710,220 @@ class _Home extends State<Home> {
         savings,
         reports,
       ][page]();
-      return Scaffold(
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          title: Text(
-            sections[page],
-            style: const TextStyle(fontWeight: FontWeight.bold),
+      final theme = Theme.of(context);
+      final brand = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: const Color(0xff00745c),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: const Icon(
+              Icons.stacked_line_chart_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
           ),
-          actions: [
-            IconButton(
-              tooltip: 'Ocultar ou mostrar valores',
-              onPressed: () => setState(() => hidden = !hidden),
-              icon: Icon(
-                hidden
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-              ),
+          const SizedBox(width: 10),
+          const Text(
+            'SmartFinance',
+            style: TextStyle(
+              fontSize: 20,
+              letterSpacing: -.6,
+              fontWeight: FontWeight.w800,
             ),
-            IconButton(
-              tooltip: 'Alternar tema',
-              onPressed: widget.toggle,
-              icon: const Icon(Icons.contrast),
-            ),
-            signout(),
-          ],
-        ),
-        body: Row(
-          children: [
-            if (wide)
-              NavigationRail(
-                scrollable: true,
-                extended: true,
-                backgroundColor: Colors.transparent,
-                leading: const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text(
-                    '◢  SmartFinance',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 21),
-                  ),
-                ),
-                selectedIndex: page,
-                onDestinationSelected: go,
-                destinations: [
-                  for (int i = 0; i < 7; i++)
-                    NavigationRailDestination(
-                      icon: Icon(icons[i]),
-                      label: Text(sections[i]),
-                    ),
-                ],
-              ),
-            Expanded(
-              child: Column(
-                children: [
-                  if (busy) const LinearProgressIndicator(),
-                  if ([0, 1, 3, 6].contains(page))
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        IconButton(
-                          onPressed: () =>
-                              setState(() => month = shift(month, -1)),
-                          icon: const Icon(Icons.chevron_left),
+          ),
+        ],
+      );
+      final toolbar = Row(
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: !wide && page == 0
+                    ? brand
+                    : Text(
+                        page == 0 ? 'Visão geral' : sections[page],
+                        style: TextStyle(
+                          fontSize: wide ? 28 : 21,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -.6,
                         ),
-                        TextButton(
-                          onPressed: () =>
-                              setState(() => month = shift(DateTime.now(), 0)),
-                          child: Text(
-                            MaterialLocalizations.of(
-                              context,
-                            ).formatMonthYear(month),
+                      ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Ocultar ou mostrar valores',
+            onPressed: () => setState(() => hidden = !hidden),
+            icon: Icon(
+              hidden
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
+              size: 22,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Alternar tema',
+            onPressed: widget.toggle,
+            icon: Icon(
+              theme.brightness == Brightness.dark
+                  ? Icons.light_mode_outlined
+                  : Icons.dark_mode_outlined,
+              size: 22,
+            ),
+          ),
+          if (!wide) signout(),
+        ],
+      );
+      final selector = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: 'Mês anterior',
+            onPressed: () => selectMonth(shift(month, -1)),
+            icon: const Icon(Icons.chevron_left),
+          ),
+          TextButton(
+            onPressed: () => selectMonth(shift(DateTime.now(), 0)),
+            child: Text(
+              MaterialLocalizations.of(context).formatMonthYear(month),
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Próximo mês',
+            onPressed: () => selectMonth(shift(month, 1)),
+            icon: const Icon(Icons.chevron_right),
+          ),
+        ],
+      );
+      final useDate = [0, 1, 3, 6].contains(page);
+      return Scaffold(
+        body: SafeArea(
+          child: Row(
+            children: [
+              if (wide)
+                Container(
+                  width: 228,
+                  color: theme.cardTheme.color,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 24,
+                  ),
+                  child: Column(
+                    children: [
+                      FittedBox(fit: BoxFit.scaleDown, child: brand),
+                      const SizedBox(height: 34),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            children: [
+                              for (int i = 0; i < sections.length; i++)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: Material(
+                                    color: i == page
+                                        ? theme.colorScheme.primaryContainer
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: ListTile(
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      leading: Icon(icons[i], size: 22),
+                                      title: Text(
+                                        sections[i],
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: page == i
+                                              ? FontWeight.bold
+                                              : FontWeight.w500,
+                                        ),
+                                      ),
+                                      selected: i == page,
+                                      onTap: () => go(i),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                        IconButton(
-                          onPressed: () =>
-                              setState(() => month = shift(month, 1)),
-                          icon: const Icon(Icons.chevron_right),
+                      ),
+                      const Divider(),
+                      Material(
+                        color: Colors.transparent,
+                        child: ListTile(
+                          leading: const Icon(Icons.logout),
+                          title: const Text('Sair'),
+                          onTap: () => FirebaseAuth.instance.signOut(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1240),
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            wide ? 28 : 16,
+                            wide ? 18 : 6,
+                            wide ? 28 : 8,
+                            0,
+                          ),
+                          child: wide
+                              ? Row(
+                                  children: [
+                                    Expanded(child: toolbar),
+                                    if (useDate) ...[
+                                      const SizedBox(width: 20),
+                                      selector,
+                                    ],
+                                  ],
+                                )
+                              : Column(
+                                  children: [toolbar, if (useDate) selector],
+                                ),
+                        ),
+                        if (busy) const LinearProgressIndicator(),
+                        Expanded(
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 200),
+                            child: ListView.separated(
+                              key: ValueKey(page),
+                              padding: EdgeInsets.fromLTRB(
+                                wide ? 28 : 14,
+                                wide ? 20 : 6,
+                                wide ? 28 : 14,
+                                36,
+                              ),
+                              itemCount: content.length,
+                              itemBuilder: (_, i) => content[i],
+                              separatorBuilder: (_, i) =>
+                                  const SizedBox(height: 14),
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                  Expanded(
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 200),
-                      child: ListView.separated(
-                        key: ValueKey(page),
-                        padding: EdgeInsets.all(wide ? 24 : 12),
-                        itemCount: content.length,
-                        itemBuilder: (_, i) => content[i],
-                        separatorBuilder: (_, i) => const SizedBox(height: 14),
-                      ),
-                    ),
                   ),
-                ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         bottomNavigationBar: wide
             ? null
             : NavigationBar(
+                height: 68,
                 selectedIndex: min(page, 3),
                 onDestinationSelected: (i) async {
                   if (i < 3) {

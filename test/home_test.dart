@@ -52,8 +52,8 @@ void main() {
 
       expect(find.text('R\$ 500,00'), findsWidgets);
       await tap('Despesa');
-      await t.enterText(find.byType(TextFormField).first, 'Mercado');
-      await t.enterText(find.byType(TextFormField).at(1), '10,21');
+      await t.enterText(find.byType(TextFormField).first, '10,21');
+      await t.enterText(find.byType(TextFormField).at(1), 'Mercado');
       await tap('Salvar');
       expect(store.records.last['v'], 1021);
       await t.drag(find.byType(ListView).first, const Offset(0, 800));

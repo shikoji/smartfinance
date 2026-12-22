@@ -25,34 +25,13 @@ class _App extends State<SmartFinance> {
   late final sessions = auth.authStateChanges();
   @override
   Widget build(BuildContext context) {
-    final colors = ColorScheme.fromSeed(
-      seedColor: const Color(0xff007c65),
-      brightness: dark ? Brightness.dark : Brightness.light,
-    );
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'SmartFinance',
       locale: const Locale('pt', 'BR'),
       supportedLocales: const [Locale('pt', 'BR')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: ThemeData(
-        colorScheme: colors,
-        scaffoldBackgroundColor: dark
-            ? const Color(0xff10191c)
-            : const Color(0xfff2f6f6),
-        cardTheme: CardThemeData(
-          elevation: 0,
-          color: dark ? const Color(0xff1b282d) : Colors.white,
-          margin: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(19),
-          ),
-        ),
-        inputDecorationTheme: const InputDecorationTheme(
-          border: OutlineInputBorder(),
-        ),
-        useMaterial3: true,
-      ),
+      theme: financeTheme(dark),
       home: StreamBuilder(
         stream: sessions,
         builder: (context, s) {
@@ -163,5 +142,37 @@ class _Login extends State<Login> {
         ),
       ),
     ),
+  );
+}
+
+ThemeData financeTheme(bool dark) {
+  final colors = ColorScheme.fromSeed(
+    seedColor: const Color(0xff007c65),
+    brightness: dark ? Brightness.dark : Brightness.light,
+  );
+  return ThemeData(
+    colorScheme: colors,
+    scaffoldBackgroundColor: dark
+        ? const Color(0xff101618)
+        : const Color(0xfff4f6f8),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: dark ? const Color(0xff1c2428) : Colors.white,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(19)),
+    ),
+    dividerTheme: DividerThemeData(
+      color: colors.outlineVariant.withValues(alpha: .5),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: dark ? const Color(0xff1c2428) : Colors.white,
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: dark ? const Color(0xff1c2428) : Colors.white,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    useMaterial3: true,
   );
 }

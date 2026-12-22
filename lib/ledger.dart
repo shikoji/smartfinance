@@ -16,6 +16,9 @@ String money(int n) =>
     '${n < 0 ? '-' : ''}R\$ ${(n.abs() ~/ 100).toString().replaceAllMapped(RegExp(r'\d(?=(\d{3})+$)'), (m) => '${m[0]}.')},${(n.abs() % 100).toString().padLeft(2, '0')}';
 int cents(String s) {
   s = s.trim();
+  if (RegExp(r'^-?\d+\.\d{1,2}$').hasMatch(s)) {
+    s = s.replaceAll('.', ',');
+  }
   if (!RegExp(r'^-?(?:\d+|\d{1,3}(?:\.\d{3})+)(,\d{1,2})?$').hasMatch(s)) {
     throw 'Use o formato 1.234,56';
   }
@@ -149,6 +152,8 @@ List<RecordData> purchase(
         'id': '${id}_$i',
         'name': '$name · ${i + 1}/$count',
         'type': 'Compra',
+        'method': 'Crédito',
+        'created': DateTime.now().millisecondsSinceEpoch,
         'cat': cat,
         'from': card['id'],
         'v': total ~/ count + (i < total % count ? 1 : 0),
@@ -219,7 +224,12 @@ class Ledger {
         }
       }
     }
-    entries.sort((a, b) => b['date'].compareTo(a['date']));
+    entries.sort((a, b) {
+      final int byDate = b['date'].compareTo(a['date']);
+      return byDate != 0
+          ? byDate
+          : (b['created'] as int? ?? 0).compareTo(a['created'] ?? 0);
+    });
   }
   int balance(RecordData a, [String? end, bool forecast = false]) {
     final cutoff = end ?? today;
@@ -297,7 +307,7 @@ String csv(Iterable<RecordData> entries, [String Function(String?)? label]) {
   }
 
   return [
-    'Data;Tipo;Descrição;Categoria;Valor (BRL);Pagamento;Origem;Destino;Vencimento da fatura',
+    'Data;Tipo;Descrição;Categoria;Valor (BRL);Pagamento;Origem;Destino;Vencimento da fatura;Forma de pagamento',
     for (final r in entries)
       [
         r['date'],
@@ -309,6 +319,7 @@ String csv(Iterable<RecordData> entries, [String Function(String?)? label]) {
         label?.call(r['from']) ?? r['from'],
         label?.call(r['to']) ?? r['to'],
         r['bill'],
+        r['type'] == 'Compra' ? 'Crédito' : r['method'],
       ].map(cell).join(';'),
   ].join('\r\n');
 }
