@@ -63,7 +63,8 @@ class DefaultFirebaseOptions {
     messagingSenderId: '578546980473',
     projectId: 'smartfinance-1dc0a',
     storageBucket: 'smartfinance-1dc0a.firebasestorage.app',
-    iosClientId: '578546980473-uts19im73er3dbgife72ffihp9bo4473.apps.googleusercontent.com',
+    iosClientId:
+        '578546980473-uts19im73er3dbgife72ffihp9bo4473.apps.googleusercontent.com',
     iosBundleId: 'com.example.smartfinance',
   );
 
@@ -73,7 +74,8 @@ class DefaultFirebaseOptions {
     messagingSenderId: '578546980473',
     projectId: 'smartfinance-1dc0a',
     storageBucket: 'smartfinance-1dc0a.firebasestorage.app',
-    iosClientId: '578546980473-uts19im73er3dbgife72ffihp9bo4473.apps.googleusercontent.com',
+    iosClientId:
+        '578546980473-uts19im73er3dbgife72ffihp9bo4473.apps.googleusercontent.com',
     iosBundleId: 'com.example.smartfinance',
   );
 

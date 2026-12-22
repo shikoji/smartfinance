@@ -1,0 +1,12 @@
+a /finance_v2/sample True 200
+a /finance_v2/sample False 200
+a  True 403
+a /finance_v2/wrong True 403
+b /finance_v2/sample False 403
+b /finance_v2/sample True 403
+b  False 403
+b /finance_v2 False 403
+None /finance_v2/sample False 403
+None /finance_v2/sample True 403
+None  False 403
+None /finance_v2 False 403

@@ -1,0 +1,13 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  match /users/{uid} {
+   function owner(){return request.auth != null && request.auth.uid == uid;}
+   allow get: if owner();
+   match /finance_v2/{id} {
+    allow read: if owner();
+    allow create, update: if owner() && request.resource.data.id == id;
+   }
+  }
+ }
+}
